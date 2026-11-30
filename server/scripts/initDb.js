@@ -101,21 +101,29 @@ CREATE TABLE IF NOT EXISTS ai_config (
 
 // 插入默认管理员
 async function createDefaultAdmin(connection) {
-  const hashedPassword = await bcrypt.hash('admin123', 10)
+  const username = String(process.env.ADMIN_USERNAME || '').trim()
+  const password = String(process.env.ADMIN_PASSWORD || '')
+  const email = String(process.env.ADMIN_EMAIL || 'admin@game.xazz.top').trim().toLowerCase()
 
-  try {
-    await connection.execute(`
-      INSERT IGNORE INTO users (username, email, password, role, status, vip_level, can_use_ai)
-      VALUES (?, ?, ?, 'admin', 'active', 2, TRUE)
-    `, ['admin', 'admin@xiaazz.com', hashedPassword])
-
-    console.log('✅ 默认管理员账户已创建 (用户名: admin, 密码: admin123)')
-  } catch (error) {
-    if (error.code !== 'ER_DUP_ENTRY') {
-      throw error
-    }
-    console.log('ℹ️  管理员账户已存在')
+  if (!username || !password || password.length < 12) {
+    throw new Error('ADMIN_USERNAME and a 12+ character ADMIN_PASSWORD are required')
   }
+
+  const hashedPassword = await bcrypt.hash(password, 12)
+
+  await connection.execute(`
+    INSERT INTO users (username, email, password, role, status, vip_level, can_use_ai)
+    VALUES (?, ?, ?, 'admin', 'active', 2, TRUE)
+    ON DUPLICATE KEY UPDATE
+      email = VALUES(email),
+      password = VALUES(password),
+      role = 'admin',
+      status = 'active',
+      vip_level = 2,
+      can_use_ai = TRUE
+  `, [username, email, hashedPassword])
+
+  console.log(`✅ 管理员账户已创建/更新: ${username}`)
 }
 
 // 插入默认网站配置
@@ -157,18 +165,18 @@ async function initDatabase() {
   let connection
 
   try {
-    // 连接 MySQL (不指定数据库)
-    connection = await mysql.createConnection(dbConfig)
-    console.log('✅ MySQL 连接成功')
-
-    // 创建数据库
     const dbName = process.env.DB_NAME || 'cyberserver'
-    await connection.execute(`CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
-    console.log(`✅ 数据库 "${dbName}" 已创建/确认存在`)
+    try {
+      connection = await mysql.createConnection({ ...dbConfig, database: dbName })
+    } catch (error) {
+      if (error.code !== 'ER_BAD_DB_ERROR') throw error
 
-    // 切换到目标数据库
-    await connection.changeUser({ database: dbName })
-    console.log(`✅ 已切换到数据库 "${dbName}"`)
+      const bootstrap = await mysql.createConnection(dbConfig)
+      await bootstrap.execute(`CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
+      await bootstrap.end()
+      connection = await mysql.createConnection({ ...dbConfig, database: dbName })
+    }
+    console.log(`✅ MySQL 连接成功，数据库 "${dbName}" 已就绪`)
 
     // 创建表
     const statements = createTables.split(';').filter(s => s.trim())
@@ -190,7 +198,7 @@ async function initDatabase() {
     console.log('║         数据库初始化成功!                  ║')
     console.log('╠════════════════════════════════════════════╣')
     console.log(`║  数据库: ${dbName.padEnd(32)}║`)
-    console.log('║  默认管理员: admin / admin123              ║')
+    console.log(`║  管理员: ${String(process.env.ADMIN_USERNAME || '').padEnd(32)}║`)
     console.log('╚════════════════════════════════════════════╝\n')
 
   } catch (error) {

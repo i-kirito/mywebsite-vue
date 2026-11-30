@@ -642,14 +642,13 @@ const sendChatRequest = async () => {
 
   const response = await fetch(getBackendChatEndpoint(), {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       messages: requestMessages,
       model: aiConfig.model,
       max_tokens: aiConfig.maxTokens || 1000,
-      temperature: aiConfig.temperature || 0.7,
-      apiBaseUrl: aiConfig.apiBaseUrl,
-      apiKey: aiConfig.apiKey
+      temperature: aiConfig.temperature || 0.7
     })
   })
 

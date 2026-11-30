@@ -604,38 +604,7 @@
         <!-- API 设置 -->
         <div class="settings-card">
           <h3 class="settings-title">🔗 API 接口设置</h3>
-          <div class="form-group">
-            <label>后端服务器地址</label>
-            <input
-              v-model="aiSettings.serverBaseUrl"
-              placeholder="http://192.168.31.216:3001"
-              class="full-input"
-            />
-            <span class="form-hint">用于前端连接后端 API 的地址（局域网可用 IP）</span>
-          </div>
-          <div class="form-group">
-            <label>API 基础地址</label>
-            <input
-              v-model="aiSettings.apiBaseUrl"
-              placeholder="http://192.168.31.216:8045"
-              class="full-input"
-            />
-            <span class="form-hint">AI 模型服务的基础地址，系统自动识别接口路径</span>
-          </div>
-          <div class="form-group">
-            <label>API Key (可选)</label>
-            <div class="password-input">
-              <input
-                :type="showApiKey ? 'text' : 'password'"
-                v-model="aiSettings.apiKey"
-                placeholder="sk-xxxx..."
-                class="full-input"
-              />
-              <button class="toggle-btn" @click="showApiKey = !showApiKey">
-                {{ showApiKey ? '隐藏' : '显示' }}
-              </button>
-            </div>
-          </div>
+          <p class="form-hint">AI 接口地址与密钥仅由服务端环境变量管理，前端不再接收或保存。</p>
         </div>
 
         <!-- 模型设置 -->
@@ -890,7 +859,8 @@ import {
   getPendingUsers,
   approveUser,
   rejectUser,
-  updateUserPermissions
+  updateUserPermissions,
+  loadUsers
 } from '../store/auth'
 import {
   gameServers,
@@ -931,7 +901,7 @@ const auth = useAuth()
 // 有效的标签页ID列表
 const validTabs = ['dashboard', 'status', 'pending', 'serverPending', 'users', 'servers', 'backend', 'ai', 'site']
 
-onMounted(() => {
+onMounted(async () => {
   if (!isAdmin()) {
     router.push('/login')
     return
@@ -941,6 +911,16 @@ onMounted(() => {
   const tabFromUrl = route.query.tab
   if (tabFromUrl && validTabs.includes(tabFromUrl)) {
     activeTab.value = tabFromUrl
+  }
+
+  try {
+    await loadUsers()
+  } catch (error) {
+    showError(error.message || '加载用户列表失败')
+    if (error.status === 401 || error.status === 403) {
+      router.push('/login')
+      return
+    }
   }
 
   // 自动获取模型列表
@@ -1159,7 +1139,6 @@ const removeTag = (server, index) => {
 // AI 设置相关
 const aiConfig = getAIConfig()
 const availableModels = getAvailableModels()
-const showApiKey = ref(false)
 
 // 远程模型列表
 const remoteModels = ref([])
@@ -1168,21 +1147,11 @@ const modelError = ref('')
 
 // 页面加载时获取模型列表（使用存储的配置）
 const fetchModelsOnLoad = async () => {
-  const config = getAIConfig()
-  if (!config.apiBaseUrl) return
-
   loadingModels.value = true
   modelError.value = ''
 
   try {
-    const baseUrl = `${config.apiBaseUrl}/v1`
-    const apiKey = config.apiKey || ''
-
-    const params = new URLSearchParams()
-    if (baseUrl) params.append('baseUrl', baseUrl)
-    if (apiKey) params.append('apiKey', apiKey)
-
-    const response = await fetch(`${getBackendModelsEndpoint()}?${params.toString()}`)
+    const response = await fetch(getBackendModelsEndpoint(), { credentials: 'same-origin' })
     const data = await response.json()
 
     if (data.error) {
@@ -1207,15 +1176,7 @@ const fetchModels = async () => {
   modelError.value = ''
 
   try {
-    // 使用当前配置的 API 地址和密钥
-    const baseUrl = aiSettings.apiBaseUrl ? `${aiSettings.apiBaseUrl}/v1` : ''
-    const apiKey = aiSettings.apiKey || ''
-
-    const params = new URLSearchParams()
-    if (baseUrl) params.append('baseUrl', baseUrl)
-    if (apiKey) params.append('apiKey', apiKey)
-
-    const response = await fetch(`${getBackendModelsEndpoint()}?${params.toString()}`)
+    const response = await fetch(getBackendModelsEndpoint(), { credentials: 'same-origin' })
     const data = await response.json()
 
     if (data.error) {
@@ -1238,9 +1199,6 @@ const fetchModels = async () => {
 }
 
 const aiSettings = reactive({
-  serverBaseUrl: aiConfig.serverBaseUrl,
-  apiBaseUrl: aiConfig.apiBaseUrl,
-  apiKey: aiConfig.apiKey,
   model: aiConfig.model,
   maxTokens: aiConfig.maxTokens,
   temperature: aiConfig.temperature,
@@ -1256,9 +1214,6 @@ const newModel = reactive({
 
 const saveAISettings = () => {
   updateAIConfig({
-    serverBaseUrl: aiSettings.serverBaseUrl,
-    apiBaseUrl: aiSettings.apiBaseUrl,
-    apiKey: aiSettings.apiKey,
     model: aiSettings.model,
     maxTokens: aiSettings.maxTokens,
     temperature: aiSettings.temperature,
@@ -1270,9 +1225,6 @@ const saveAISettings = () => {
 
 const resetAISettings = () => {
   if (confirm('确定要重置为默认设置吗？')) {
-    aiSettings.serverBaseUrl = 'http://192.168.31.216:3001'
-    aiSettings.apiBaseUrl = 'http://192.168.31.216:8045'
-    aiSettings.apiKey = ''
     aiSettings.model = 'gemini-3-flash'
     aiSettings.maxTokens = 1000
     aiSettings.temperature = 0.7

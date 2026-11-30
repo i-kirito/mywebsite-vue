@@ -137,8 +137,8 @@ const closeMenu = () => {
   menuOpen.value = false
 }
 
-const handleLogout = () => {
-  logout()
+const handleLogout = async () => {
+  await logout()
   closeMenu()
   router.push('/')
 }

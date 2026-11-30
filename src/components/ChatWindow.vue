@@ -178,14 +178,13 @@ const sendChatRequest = async (config) => {
 
   const response = await fetch(props.apiEndpoint || getBackendChatEndpoint(), {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       messages: requestMessages,
       model: config.model,
       max_tokens: config.maxTokens || 1000,
       temperature: config.temperature || 0.7,
-      apiBaseUrl: config.apiBaseUrl,
-      apiKey: config.apiKey,
       isImageGeneration: false
     })
   })
@@ -204,14 +203,13 @@ const sendImageRequest = async (prompt, config) => {
 
   const response = await fetch(props.apiEndpoint || getBackendChatEndpoint(), {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       messages: [{ role: 'user', content: prompt }],
       model: config.imageModel || config.model,
       max_tokens: 4096,
       temperature: 0.7,
-      apiBaseUrl: config.apiBaseUrl,
-      apiKey: config.apiKey,
       isImageGeneration: true
     })
   })

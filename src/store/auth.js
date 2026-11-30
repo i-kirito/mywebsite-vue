@@ -1,110 +1,224 @@
-import { reactive, watch } from 'vue'
-import { sendWelcomeNotification, addNotification, NotificationTypes } from './notifications'
+import { reactive } from 'vue'
 
-// localStorage 存储键
-const USERS_KEY = 'cyberserver_users'
-
-// 默认用户权限配置
 const defaultPermissions = {
-  canSubmitServer: true,    // 是否可以提交服务器
-  maxServerSubmit: 3,       // 最大上架数量
-  canUseAI: false,          // 是否可以使用AI功能
-  canComment: true,         // 是否可以留言
-  vipLevel: 0               // VIP等级 (0=普通用户, 1=VIP, 2=SVIP)
+  canSubmitServer: true,
+  maxServerSubmit: 3,
+  canUseAI: false,
+  canComment: true,
+  vipLevel: 0
 }
 
-// 默认用户数据
-const defaultUsers = [
-  {
-    id: 1,
-    username: 'admin',
-    password: 'admin123',
-    role: 'admin',
-    email: 'admin@gameserver.com',
-    createdAt: '2024-01-01',
-    status: 'active',
-    permissions: { canSubmitServer: true, maxServerSubmit: 999, canUseAI: true, canComment: true, vipLevel: 2 }
-  },
-  {
-    id: 2,
-    username: 'user1',
-    password: '123456',
-    role: 'user',
-    email: 'user1@example.com',
-    createdAt: '2024-06-15',
-    status: 'active',
-    permissions: { canSubmitServer: true, maxServerSubmit: 5, canUseAI: true, canComment: true, vipLevel: 1 }
-  },
-  {
-    id: 3,
-    username: 'player',
-    password: '123456',
-    role: 'user',
-    email: 'player@example.com',
-    createdAt: '2024-08-20',
-    status: 'active',
-    permissions: { ...defaultPermissions }
-  },
-  {
-    id: 4,
-    username: 'newuser',
-    password: '123456',
-    role: 'user',
-    email: 'new@example.com',
-    createdAt: '2025-01-15',
-    status: 'pending',
-    permissions: { ...defaultPermissions }
-  }
-]
+const authState = reactive({
+  isLoggedIn: false,
+  user: null,
+  initialized: false,
+  loading: false
+})
 
-// 从 localStorage 加载用户数据
-function loadUsersFromStorage() {
-  try {
-    const saved = localStorage.getItem(USERS_KEY)
-    if (saved) {
-      return JSON.parse(saved)
+const users = reactive([])
+
+let authRequest = null
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
     }
-  } catch (e) {
-    console.error('加载用户数据失败:', e)
+  })
+
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const error = new Error(data.error || data.message || `请求失败 (${response.status})`)
+    error.status = response.status
+    throw error
   }
-  return [...defaultUsers]
+  return data
 }
 
-// 保存用户数据到 localStorage
-function saveUsersToStorage(data) {
+function applyUser(user) {
+  authState.user = user
+  authState.isLoggedIn = Boolean(user)
+  authState.initialized = true
+}
+
+function clearUser() {
+  authState.user = null
+  authState.isLoggedIn = false
+  authState.initialized = true
+  users.splice(0, users.length)
+}
+
+function normalizeUser(user) {
+  return {
+    ...user,
+    createdAt: user.created_at || user.createdAt,
+    permissions: {
+      vipLevel: user.vip_level ?? user.permissions?.vipLevel ?? 0,
+      canSubmitServer: Boolean(user.can_submit_server ?? user.permissions?.canSubmitServer ?? true),
+      maxServerSubmit: user.max_server_submit ?? user.permissions?.maxServerSubmit ?? 3,
+      canUseAI: Boolean(user.can_use_ai ?? user.permissions?.canUseAI ?? false),
+      canComment: Boolean(user.can_comment ?? user.permissions?.canComment ?? true)
+    }
+  }
+}
+
+export async function login(username, password) {
   try {
-    localStorage.setItem(USERS_KEY, JSON.stringify(data))
-  } catch (e) {
-    console.error('保存用户数据失败:', e)
+    const data = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    })
+    applyUser(data.user)
+    return { success: true, user: data.user }
+  } catch (error) {
+    return { success: false, message: error.message }
   }
 }
 
-// 模拟用户数据存储
-// status: 'active' 正常, 'pending' 待审批, 'disabled' 禁用, 'rejected' 拒绝
-const users = reactive(loadUsersFromStorage())
-
-// 监听用户数据变化，自动保存
-watch(
-  () => [...users],
-  (newUsers) => {
-    saveUsersToStorage(newUsers)
-  },
-  { deep: true }
-)
-
-// 手动保存用户数据
-export function saveUsers() {
-  saveUsersToStorage([...users])
+export async function register(username, password, email, contact = '') {
+  try {
+    const data = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, email, contact })
+    })
+    return { success: true, pending: true, message: data.message }
+  } catch (error) {
+    return { success: false, message: error.message }
+  }
 }
 
-// 模拟账单数据
+export async function logout() {
+  try {
+    await api('/api/auth/logout', { method: 'POST' })
+  } catch (error) {
+    console.error('退出登录失败:', error)
+  } finally {
+    clearUser()
+  }
+}
+
+export function checkAuth({ force = false } = {}) {
+  if (!force && authState.initialized) {
+    return Promise.resolve(authState)
+  }
+  if (authRequest) {
+    return authRequest
+  }
+
+  authState.loading = true
+  authRequest = api('/api/auth/me')
+    .then((user) => {
+      applyUser(user)
+      return authState
+    })
+    .catch(() => {
+      clearUser()
+      return authState
+    })
+    .finally(() => {
+      authState.loading = false
+      authRequest = null
+    })
+
+  return authRequest
+}
+
+export function useAuth() {
+  return authState
+}
+
+export function isAdmin() {
+  return authState.isLoggedIn && authState.user?.role === 'admin'
+}
+
+export async function loadUsers() {
+  const data = await api('/api/users')
+  users.splice(0, users.length, ...data.map(normalizeUser))
+  return users
+}
+
+export function getUsers() {
+  return users
+}
+
+export function getPendingUsers() {
+  return users.filter(user => user.status === 'pending')
+}
+
+export async function approveUser(userId) {
+  try {
+    await api(`/api/users/${userId}/approve`, { method: 'POST' })
+    await loadUsers()
+    return { success: true, message: '用户已通过审批' }
+  } catch (error) {
+    return { success: false, message: error.message }
+  }
+}
+
+export async function rejectUser(userId) {
+  try {
+    await api(`/api/users/${userId}/reject`, { method: 'POST' })
+    await loadUsers()
+    return { success: true, message: '已拒绝该用户注册' }
+  } catch (error) {
+    return { success: false, message: error.message }
+  }
+}
+
+export async function updateUserStatus(userId, status) {
+  try {
+    await api(`/api/users/${userId}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status })
+    })
+    await loadUsers()
+    return { success: true }
+  } catch (error) {
+    return { success: false, message: error.message }
+  }
+}
+
+export async function deleteUser(userId) {
+  try {
+    await api(`/api/users/${userId}`, { method: 'DELETE' })
+    await loadUsers()
+    return { success: true }
+  } catch (error) {
+    return { success: false, message: error.message }
+  }
+}
+
+export async function updateUserPermissions(userId, permissions) {
+  try {
+    await api(`/api/users/${userId}/permissions`, {
+      method: 'PUT',
+      body: JSON.stringify(permissions)
+    })
+    await loadUsers()
+    return { success: true }
+  } catch (error) {
+    return { success: false, message: error.message }
+  }
+}
+
+export function getUserPermissions(userId) {
+  return users.find(user => user.id === userId)?.permissions || { ...defaultPermissions }
+}
+
+export function getDefaultPermissions() {
+  return { ...defaultPermissions }
+}
+
+// 演示账单与服务配置仍为前端展示数据，不参与鉴权。
 const bills = reactive([
   { id: 1, oderId: 'GS202501001', username: 'user1', plan: '标准版', amount: 99, status: 'paid', createdAt: '2025-01-10', game: 'Minecraft' },
   { id: 2, oderId: 'GS202501002', username: 'player', plan: '基础版', amount: 49, status: 'paid', createdAt: '2025-01-12', game: '幻兽帕鲁' },
   { id: 3, oderId: 'GS202501003', username: 'user1', plan: '专业版', amount: 199, status: 'pending', createdAt: '2025-01-15', game: 'ARK' }
 ])
 
-// 服务套餐配置
 const services = reactive([
   {
     id: 1,
@@ -129,177 +243,12 @@ const services = reactive([
   }
 ])
 
-// 当前用户状态
-const authState = reactive({
-  isLoggedIn: false,
-  user: null
-})
-
-// 登录
-export function login(username, password) {
-  const user = users.find(u => u.username === username && u.password === password)
-  if (user) {
-    // 检查账户状态
-    if (user.status === 'pending') {
-      return { success: false, message: '您的账户正在等待管理员审批，请耐心等待' }
-    }
-    if (user.status === 'rejected') {
-      return { success: false, message: '您的注册申请已被拒绝' }
-    }
-    if (user.status === 'disabled') {
-      return { success: false, message: '您的账户已被禁用，请联系管理员' }
-    }
-
-    authState.isLoggedIn = true
-    authState.user = { ...user }
-    localStorage.setItem('auth', JSON.stringify({ isLoggedIn: true, user: authState.user }))
-    return { success: true, user: authState.user }
-  }
-  return { success: false, message: '用户名或密码错误' }
-}
-
-// 注册 - 需要管理员审批
-export function register(username, password, email, contact = '') {
-  if (users.find(u => u.username === username)) {
-    return { success: false, message: '用户名已存在' }
-  }
-  if (users.find(u => u.email === email)) {
-    return { success: false, message: '邮箱已被注册' }
-  }
-
-  const newUser = {
-    id: users.length + 1,
-    username,
-    password,
-    email,
-    contact, // QQ/微信/TG 联系方式
-    role: 'user',
-    createdAt: new Date().toISOString().split('T')[0],
-    status: 'pending', // 新注册用户状态为待审批
-    permissions: { ...defaultPermissions }
-  }
-  users.push(newUser)
-
-  // 不自动登录，返回等待审批状态
-  return { success: true, pending: true, message: '注册成功！请等待管理员审批后方可登录。' }
-}
-
-// 登出
-export function logout() {
-  authState.isLoggedIn = false
-  authState.user = null
-  localStorage.removeItem('auth')
-}
-
-// 检查登录状态
-export function checkAuth() {
-  const saved = localStorage.getItem('auth')
-  if (saved) {
-    const data = JSON.parse(saved)
-    // 验证用户仍然有效
-    const user = users.find(u => u.id === data.user?.id)
-    if (user && user.status === 'active') {
-      authState.isLoggedIn = data.isLoggedIn
-      authState.user = data.user
-    } else {
-      // 用户不存在或已被禁用
-      localStorage.removeItem('auth')
-    }
-  }
-  return authState
-}
-
-// 获取认证状态
-export function useAuth() {
-  return authState
-}
-
-// 是否是管理员
-export function isAdmin() {
-  return authState.isLoggedIn && authState.user?.role === 'admin'
-}
-
-// 管理员功能：获取所有用户
-export function getUsers() {
-  return users
-}
-
-// 管理员功能：获取待审批用户
-export function getPendingUsers() {
-  return users.filter(u => u.status === 'pending')
-}
-
-// 管理员功能：审批用户
-export function approveUser(userId) {
-  const user = users.find(u => u.id === userId)
-  if (user && user.status === 'pending') {
-    user.status = 'active'
-    // 发送欢迎通知
-    sendWelcomeNotification(user.username)
-    return { success: true, message: '用户已通过审批' }
-  }
-  return { success: false }
-}
-
-// 管理员功能：拒绝用户
-export function rejectUser(userId) {
-  const user = users.find(u => u.id === userId)
-  if (user && user.status === 'pending') {
-    user.status = 'rejected'
-    return { success: true, message: '已拒绝该用户注册' }
-  }
-  return { success: false }
-}
-
-// 管理员功能：更新用户状态
-export function updateUserStatus(userId, status) {
-  const user = users.find(u => u.id === userId)
-  if (user) {
-    user.status = status
-    return { success: true }
-  }
-  return { success: false }
-}
-
-// 管理员功能：删除用户
-export function deleteUser(userId) {
-  const index = users.findIndex(u => u.id === userId)
-  if (index > -1 && users[index].role !== 'admin') {
-    users.splice(index, 1)
-    return { success: true }
-  }
-  return { success: false, message: '无法删除管理员账户' }
-}
-
-// 管理员功能：更新用户权限
-export function updateUserPermissions(userId, permissions) {
-  const user = users.find(u => u.id === userId)
-  if (user && user.role !== 'admin') {
-    user.permissions = { ...user.permissions, ...permissions }
-    return { success: true }
-  }
-  return { success: false }
-}
-
-// 管理员功能：获取用户权限
-export function getUserPermissions(userId) {
-  const user = users.find(u => u.id === userId)
-  return user?.permissions || { ...defaultPermissions }
-}
-
-// 获取默认权限配置
-export function getDefaultPermissions() {
-  return { ...defaultPermissions }
-}
-
-// 管理员功能：获取所有账单
 export function getBills() {
   return bills
 }
 
-// 管理员功能：更新账单状态
 export function updateBillStatus(billId, status) {
-  const bill = bills.find(b => b.id === billId)
+  const bill = bills.find(item => item.id === billId)
   if (bill) {
     bill.status = status
     return { success: true }
@@ -307,14 +256,12 @@ export function updateBillStatus(billId, status) {
   return { success: false }
 }
 
-// 管理员功能：获取服务配置
 export function getServices() {
   return services
 }
 
-// 管理员功能：更新服务配置
 export function updateService(serviceId, updates) {
-  const service = services.find(s => s.id === serviceId)
+  const service = services.find(item => item.id === serviceId)
   if (service) {
     Object.assign(service, updates)
     return { success: true }
@@ -322,19 +269,14 @@ export function updateService(serviceId, updates) {
   return { success: false }
 }
 
-// 管理员功能：添加服务
 export function addService(serviceData) {
-  const newService = {
-    id: services.length + 1,
-    ...serviceData
-  }
-  services.push(newService)
-  return { success: true, service: newService }
+  const service = { id: services.length + 1, ...serviceData }
+  services.push(service)
+  return { success: true, service }
 }
 
-// 管理员功能：删除服务
 export function deleteService(serviceId) {
-  const index = services.findIndex(s => s.id === serviceId)
+  const index = services.findIndex(item => item.id === serviceId)
   if (index > -1) {
     services.splice(index, 1)
     return { success: true }

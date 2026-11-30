@@ -6,7 +6,7 @@ import Contact from '../views/Contact.vue'
 import Login from '../views/Login.vue'
 import Admin from '../views/Admin.vue'
 import UserCenter from '../views/UserCenter.vue'
-import { useAuth, isAdmin } from '../store/auth'
+import { checkAuth, useAuth, isAdmin } from '../store/auth'
 
 const routes = [
   {
@@ -61,11 +61,13 @@ const router = createRouter({
   }
 })
 
-// 路由守卫
-router.beforeEach((to, from, next) => {
+// 路由守卫：受保护页面每次都向服务端确认当前会话
+router.beforeEach(async (to, from, next) => {
   document.title = to.meta.title || 'GameServer 游戏服务器托管'
 
-  const auth = useAuth()
+  if (to.meta.requiresAuth || to.meta.requiresAdmin) {
+    await checkAuth({ force: true })
+  }
 
   // 检查是否需要管理员权限
   if (to.meta.requiresAdmin && !isAdmin()) {
@@ -74,6 +76,7 @@ router.beforeEach((to, from, next) => {
   }
 
   // 检查是否需要登录
+  const auth = useAuth()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     next('/login')
     return

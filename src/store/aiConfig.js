@@ -5,13 +5,6 @@ const AI_CONFIG_KEY = 'cyberserver_ai_config'
 
 // 默认 AI 配置
 const defaultAIConfig = {
-  // 后端服务器地址（用于 API 代理）
-  serverBaseUrl: 'http://192.168.31.216:3001',
-
-  // API 设置 - 只需填写基础地址，自动识别协议
-  apiBaseUrl: 'http://192.168.31.216:8045',
-  apiKey: 'sk-8ff66c39b88144f3aa64a39a778e9268',
-
   // 模型设置
   model: 'gemini-3-flash',
   availableModels: [
@@ -85,7 +78,11 @@ function loadAIConfigFromStorage() {
     if (saved) {
       const parsed = JSON.parse(saved)
       // 合并默认配置，确保新增字段有默认值
-      return { ...defaultAIConfig, ...parsed }
+      const merged = { ...defaultAIConfig, ...parsed }
+      delete merged.serverBaseUrl
+      delete merged.apiBaseUrl
+      delete merged.apiKey
+      return merged
     }
   } catch (e) {
     console.error('加载 AI 配置失败:', e)
@@ -126,22 +123,22 @@ export function getAIConfig() {
 
 // 获取后端服务器地址
 export function getServerBaseUrl() {
-  return aiConfig.serverBaseUrl || 'http://192.168.31.216:3001'
+  return ''
 }
 
 // 获取聊天API端点（后端代理）
 export function getBackendChatEndpoint() {
-  return `${getServerBaseUrl()}/api/chat`
+  return '/api/chat'
 }
 
 // 获取模型列表API端点（后端代理）
 export function getBackendModelsEndpoint() {
-  return `${getServerBaseUrl()}/api/models`
+  return '/api/models'
 }
 
 // 获取聊天API端点
 export function getChatEndpoint() {
-  return `${aiConfig.apiBaseUrl}/v1/chat/completions`
+  return '/api/chat'
 }
 
 // 更新AI配置

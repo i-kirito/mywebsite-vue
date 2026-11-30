@@ -78,7 +78,7 @@
           <label>密码</label>
           <div class="input-wrapper">
             <span class="input-icon">◉</span>
-            <input v-model="registerForm.password" type="password" placeholder="请输入密码（至少6位）" required minlength="6">
+            <input v-model="registerForm.password" type="password" placeholder="请输入密码（至少8位）" required minlength="8">
           </div>
         </div>
         <div class="form-group">
@@ -102,17 +102,6 @@
         </p>
       </div>
 
-      <div v-if="!registerSuccess" class="demo-accounts">
-        <h4>◈ 演示账户</h4>
-        <div class="demo-item">
-          <span class="demo-label">管理员</span>
-          <span class="demo-value">admin / admin123</span>
-        </div>
-        <div class="demo-item">
-          <span class="demo-label">用户</span>
-          <span class="demo-value">user1 / 123456</span>
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -152,9 +141,9 @@ const switchToRegister = () => {
   registerSuccess.value = false
 }
 
-const handleLogin = () => {
+const handleLogin = async () => {
   error.value = ''
-  const result = login(loginForm.username, loginForm.password)
+  const result = await login(loginForm.username, loginForm.password)
   if (result.success) {
     if (result.user.role === 'admin') {
       router.push('/admin')
@@ -166,7 +155,7 @@ const handleLogin = () => {
   }
 }
 
-const handleRegister = () => {
+const handleRegister = async () => {
   error.value = ''
 
   if (registerForm.password !== registerForm.confirmPassword) {
@@ -174,12 +163,12 @@ const handleRegister = () => {
     return
   }
 
-  if (registerForm.password.length < 6) {
-    error.value = '密码至少需要6位'
+  if (registerForm.password.length < 8) {
+    error.value = '密码至少需要8位'
     return
   }
 
-  const result = register(
+  const result = await register(
     registerForm.username,
     registerForm.password,
     registerForm.email,

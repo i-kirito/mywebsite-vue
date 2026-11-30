@@ -77,10 +77,12 @@ src/
 └── App.vue              # 根组件
 ```
 
-## 默认账号
+## 账号与鉴权
 
-- **管理员**: admin / admin123
-- **普通用户**: 需注册并等待管理员审批
+- 管理员账号由部署环境变量 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 初始化，不再提供内置演示账号。
+- 登录状态使用服务端签发的 HttpOnly、Secure、SameSite=Lax Cookie，前端不保存密码、角色或登录标记。
+- `/api/auth/me` 是路由守卫的会话来源；`/admin` 还会校验服务端返回的 `role=admin`。
+- 普通用户注册后状态为 `pending`，需管理员审批后才能登录。
 
 ## 许可证
 
